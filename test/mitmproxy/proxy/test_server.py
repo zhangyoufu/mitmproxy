@@ -1,6 +1,8 @@
 import asyncio
 import collections
+import gc
 import textwrap
+import weakref
 from dataclasses import dataclass
 from typing import Callable
 from unittest import mock
@@ -104,3 +106,35 @@ async def test_no_reentrancy(capsys):
         Hook completed (must not happen before start is completed).
         """
     )
+
+
+@pytest.mark.parametrize("run_handle_client", [False, True])
+async def test_connection_handler_no_reference_cycle(run_handle_client):
+    opts = options.Options()
+    reader = mock.Mock()
+    reader.read = mock.AsyncMock(return_value=b"")
+    writer = mock.Mock()
+    writer.get_extra_info.side_effect = {
+        "peername": ("127.0.0.1", 12345),
+        "sockname": ("127.0.0.1", 8080),
+    }.get
+
+    gc.disable()
+    try:
+        handler = server.SimpleConnectionHandler(
+            reader=reader,
+            writer=writer,
+            options=opts,
+            mode=ProxyMode.parse("regular"),
+            hook_handlers={},
+        )
+        handler_ref = weakref.ref(handler)
+        watchdog_ref = weakref.ref(handler.timeout_watchdog)
+        if run_handle_client:
+            await handler.handle_client()
+            await asyncio.sleep(0)
+        del handler
+        assert handler_ref() is None
+        assert watchdog_ref() is None
+    finally:
+        gc.enable()

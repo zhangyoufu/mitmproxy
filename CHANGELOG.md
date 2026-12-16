@@ -7,6 +7,8 @@
 
 ## Unreleased: mitmproxy next
 
+- Avoid a `ConnectionHandler` / `TimeoutWatchdog` reference cycle so finished connections are
+  freed immediately without waiting for garbage collection.
 
 ## 15 December 2026: mitmproxy 12.3.2
 

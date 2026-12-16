@@ -53,9 +53,8 @@ class TimeoutWatchdog:
     can_timeout: asyncio.Event
     blocker: int
 
-    def __init__(self, timeout: int, callback: Callable[[], Awaitable]):
+    def __init__(self, timeout: int):
         self.timeout = timeout
-        self.callback = callback
         self.last_activity = time.time()
         self.can_timeout = asyncio.Event()
         self.can_timeout.set()
@@ -64,13 +63,13 @@ class TimeoutWatchdog:
     def register_activity(self):
         self.last_activity = time.time()
 
-    async def watch(self):
+    async def watch(self, callback: Callable[[], Awaitable]):
         try:
             while True:
                 await self.can_timeout.wait()
                 await asyncio.sleep(self.timeout - (time.time() - self.last_activity))
                 if self.last_activity + self.timeout < time.time():
-                    await self.callback()
+                    await callback()
                     return
         except asyncio.CancelledError:
             return
@@ -117,7 +116,7 @@ class ConnectionHandler(metaclass=abc.ABCMeta):
             timeout = context.options.tcp_timeout
         else:
             timeout = UDP_TIMEOUT
-        self.timeout_watchdog = TimeoutWatchdog(timeout, self.on_timeout)
+        self.timeout_watchdog = TimeoutWatchdog(timeout)
 
         self._server_event_lock = asyncio.Lock()
 
@@ -130,7 +129,7 @@ class ConnectionHandler(metaclass=abc.ABCMeta):
             client=self.client.peername,
         )
         watch = asyncio_utils.create_task(
-            self.timeout_watchdog.watch(),
+            self.timeout_watchdog.watch(self.on_timeout),
             name="timeout watchdog",
             keep_ref=False,
             client=self.client.peername,
